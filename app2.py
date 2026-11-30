@@ -658,7 +658,6 @@ def doSkeleton(params):
 
     img = readimage(dic_param['input'])
 
-    threshold = int(dic_param.get('threshold', 127))
     channel = int(dic_param.get('channel', 0))
     invert = dic_param.get('invert', '0') == '1'
 
