@@ -8,7 +8,8 @@ import tracemalloc
 import numpy as np
 from datetime import datetime
 import matplotlib.pyplot as plt
-
+import cv2
+from collections import deque
 # ------ 
 
 def show_help():
@@ -554,6 +555,7 @@ def doBenchmark(params):
         print(f"| {os.path.basename(path)} ({w}x{h}) | {t_conv:.3f} | {t_opt:.3f} | {t_conv / t_opt:.1f}x |")
 
 
+
 # -------- MORPHOLOGICAL OPERATIONS (M7) --------
 
 STRUCTURAL_ELEMENTS = {
@@ -691,8 +693,58 @@ def doSkeleton(params):
     return skeleton
 
 
+# ------ task 3 - R1 ------
+
+def region_growing(img, seeds, criterion, connectivity=8):
+    """
+    It receives:
+    - img        : grey image
+    - seeds      : start point
+    - criterion  : bool function that decides if the neighbor is similar enough
+    - conectivity: how many neighbours we look
+    """
+    h, w = img.shape
+    labels = np.zeros((h, w), dtype=np.int32) # a table of the same size as the image
+											  # a 0 means the pixel is not yet assigned to a region
+											  # A 1 means the pixel belongs to region 1
+											  # A 2 means the pixel belongs to region 2
+
+    if connectivity == 8:
+        # Up, down, left, right, and 4 diagonals
+        neigh = [(-1,-1),(-1,0),(-1,1),(0,-1),(0,1),(1,-1),(1,0),(1,1)]
+    else:
+        # Up, down, left, right
+        neigh = [(-1,0),(0,-1),(0,1),(1,0)]
+
+	# now for each seed we give a number (1,2,3,..) its the 'color' of that region and its coordinates
+    for regionlabel, (sy, sx) in enumerate(seeds, start=1):
+        if labels[sy, sx] != 0: # if that pixel was painted by other region, saltatelo
+            continue
+        labels[sy, sx] = regionlabel #we paint the seed
+        queue = deque([(sy, sx)]) #add to the waitint queue
+        total, count = float(img[sy, sx]), 1  # save the sum of greys and how many pixels has the region
+
+        while queue:
+            y, x = queue.popleft() #take the fist pixel on the queue
+            for dy, dx in neigh:	#see the neighbour
+                ny, nx = y + dy, x + dx
+                if 0 <= ny < h and 0 <= nx < w and labels[ny, nx] == 0:
+                    # if the nwighour is inside the image
+                    # and not yet painted 
+                    if criterion(img[ny, nx], total / count): #we ask if it looks alike the region
+															# comparing its grey with the region's mean
+                        labels[ny, nx] = regionlabel #we paint it with the region number
+                        total += float(img[ny, nx])	 # actualization of sum
+                        count += 1	# actualization of the counter
+                        queue.append((ny, nx))	 #add to the queue for expanding its neighbours later
+    return labels
+
+# Intercambiable criterion: if the difference between the pixel and the mean is <=T, we take it
+def make_threshold_criterion(T):
+    return lambda pixel, mean: abs(float(pixel) - mean) <= T
 
 
+# ---- Parameters -----
 
 
 if len(sys.argv) == 1:
