@@ -278,7 +278,7 @@ HISTOGRAMS (H1)
        -output is only used when -image is given.
 
    Example:
-       python app2.py --histogram -input=images_input/lena.bmp -image=1 -output=images_output/hist.png
+       python app.py --histogram -input=images_input/lena.bmp -image=1 -output=images_output/hist.png
 
 
 2. --huniform
@@ -304,7 +304,7 @@ HISTOGRAMS (H1)
        In color images, only the selected channel is modified.
 
    Example:
-       python app2.py --huniform -input=images_input/lena.bmp -output=images_output/huniform.bmp -minimum=0 -maximum=255
+       python app.py --huniform -input=images_input/lena.bmp -output=images_output/huniform.bmp -minimum=0 -maximum=255
 
 
 --------------------------------------------------
@@ -325,21 +325,21 @@ and printed on screen. No output image is produced.
    Calculates the mean brightness of the image.
 
    Example:
-       python app2.py --cmean -input=images_input/lena.bmp
+       python app.py --cmean -input=images_input/lena.bmp
 
 
 4. --cvariance
    Calculates the variance of the brightness levels.
 
    Example:
-       python app2.py --cvariance -input=images_input/lena.bmp
+       python app.py --cvariance -input=images_input/lena.bmp
 
 
 5. --cstdev
    Calculates the standard deviation (square root of the variance).
 
    Example:
-       python app2.py --cstdev -input=images_input/lena.bmp
+       python app.py --cstdev -input=images_input/lena.bmp
 
 
 6. --cvarcoi
@@ -350,7 +350,7 @@ and printed on screen. No output image is produced.
        Returns NaN if the mean is zero.
 
    Example:
-       python app2.py --cvarcoi -input=images_input/lena.bmp
+       python app.py --cvarcoi -input=images_input/lena.bmp
 
 
 7. --casyco
@@ -360,7 +360,7 @@ and printed on screen. No output image is produced.
        Returns NaN if the standard deviation is zero.
 
    Example:
-       python app2.py --casyco -input=images_input/lena.bmp
+       python app.py --casyco -input=images_input/lena.bmp
 
 
 8. --cflaco
@@ -371,7 +371,7 @@ and printed on screen. No output image is produced.
        Returns NaN if the standard deviation is zero.
 
    Example:
-       python app2.py --cflaco -input=images_input/lena.bmp
+       python app.py --cflaco -input=images_input/lena.bmp
 
 
 9. --cvarcoii
@@ -379,7 +379,7 @@ and printed on screen. No output image is produced.
    histogram values).
 
    Example:
-       python app2.py --cvarcoii -input=images_input/lena.bmp
+       python app.py --cvarcoii -input=images_input/lena.bmp
 
 
 10. --centropy
@@ -387,7 +387,7 @@ and printed on screen. No output image is produced.
     in bits.
 
     Example:
-        python app2.py --centropy -input=images_input/lena.bmp
+        python app.py --centropy -input=images_input/lena.bmp
 
 
 --------------------------------------------------
@@ -407,7 +407,7 @@ LINEAR FILTERING - CONVOLUTION (S4)
         -output=PATH      Path to save the processed image.
         
     Example:
-        python app2.py --convolution -input=images_input/lena.bmp -output=images_output/conv.bmp -mask=SW
+        python app.py --convolution -input=images_input/lena.bmp -output=images_output/conv.bmp -mask=SW
 
 12. --sexdetii
     Optimized version of the convolution with mask S. It uses
@@ -421,7 +421,7 @@ LINEAR FILTERING - CONVOLUTION (S4)
         -output=PATH      Path to save the processed image.
 
     Example:
-        python app2.py --sexdetii -input=images_input/lena.bmp -output=images_output/sexdetii.bmp
+        python app.py --sexdetii -input=images_input/lena.bmp -output=images_output/sexdetii.bmp
 
 --------------------------------------------------
 NON-LINEAR FILTERING - SOBEL OPERATOR (O3)
@@ -439,7 +439,7 @@ NON-LINEAR FILTERING - SOBEL OPERATOR (O3)
         -output=PATH      Path to save the processed image.
 
     Example:
-        python app2.py --osobel -input=images_input/lena.bmp -output=images_output/sobel.bmp
+        python app.py --osobel -input=images_input/lena.bmp -output=images_output/sobel.bmp
 
 
 --------------------------------------------------
@@ -456,7 +456,7 @@ EXECUTION TIME
                                 separated by commas (no spaces).
 
     Example:
-        python app2.py --benchmark -input=images_input/lena.bmp,images_input/boat.bmp
+        python app.py --benchmark -input=images_input/lena.bmp,images_input/boat.bmp
 
 """
 )
@@ -1067,6 +1067,10 @@ if len(sys.argv) == 2 and sys.argv[1] != '--help':
 command = sys.argv[1]
 param = sys.argv[2:]
 # .....
+
+
+
+
 
 
 

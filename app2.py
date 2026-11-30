@@ -553,7 +553,147 @@ def doBenchmark(params):
 
         print(f"| {os.path.basename(path)} ({w}x{h}) | {t_conv:.3f} | {t_opt:.3f} | {t_conv / t_opt:.1f}x |")
 
-# ---- Parameters -----
+
+# -------- MORPHOLOGICAL OPERATIONS (M7) --------
+
+STRUCTURAL_ELEMENTS = {
+    'cross': np.array([[0, 1, 0],
+                       [1, 1, 1],
+                       [0, 1, 0]], dtype=bool),
+
+    'square': np.array([[1, 1, 1],
+                        [1, 1, 1],
+                        [1, 1, 1]], dtype=bool)
+}
+
+
+def to_binary(img, threshold=127, channel=0, invert=False):
+    if img.ndim == 3:
+        img = img[:, :, channel]
+
+    binary = img > threshold
+
+    if invert:
+        binary = ~binary
+
+    return binary
+
+
+def dilation(A, B):
+    height, width = A.shape
+    result = np.zeros_like(A, dtype=bool)
+
+    center_y, center_x = B.shape[0] // 2, B.shape[1] // 2
+
+    for i, j in np.argwhere(B):
+        dy, dx = i - center_y, j - center_x
+
+        src_y0 = max(0, -dy)
+        src_y1 = min(height, height - dy)
+        src_x0 = max(0, -dx)
+        src_x1 = min(width, width - dx)
+
+        dst_y0 = src_y0 + dy
+        dst_y1 = src_y1 + dy
+        dst_x0 = src_x0 + dx
+        dst_x1 = src_x1 + dx
+
+        result[dst_y0:dst_y1, dst_x0:dst_x1] |= \
+            A[src_y0:src_y1, src_x0:src_x1]
+
+    return result
+
+
+def erosion(A, B):
+    height, width = A.shape
+    result = np.ones_like(A, dtype=bool)
+
+    center_y, center_x = B.shape[0] // 2, B.shape[1] // 2
+
+    for i, j in np.argwhere(B):
+        dy, dx = i - center_y, j - center_x
+
+        shifted = np.zeros_like(A, dtype=bool)
+
+        src_y0 = max(0, dy)
+        src_y1 = min(height, height + dy)
+        src_x0 = max(0, dx)
+        src_x1 = min(width, width + dx)
+
+        dst_y0 = src_y0 - dy
+        dst_y1 = src_y1 - dy
+        dst_x0 = src_x0 - dx
+        dst_x1 = src_x1 - dx
+
+        shifted[dst_y0:dst_y1, dst_x0:dst_x1] = \
+            A[src_y0:src_y1, src_x0:src_x1]
+
+        result &= shifted
+
+    return result
+
+
+def opening(A, B):
+    return dilation(erosion(A, B), B)
+
+
+def morphological_skeleton(A, B):
+    skeleton = np.zeros_like(A, dtype=bool)
+    current = A.copy()
+    iterations = 0
+
+    while np.any(current):
+        opened = opening(current, B)
+        layer = current & ~opened
+
+        skeleton |= layer
+        current = erosion(current, B)
+        iterations += 1
+
+    return skeleton, iterations
+
+
+def doSkeleton(params):
+    dic_param = parse_params(params)
+
+    img = readimage(dic_param['input'])
+
+    threshold = int(dic_param.get('threshold', 127))
+    channel = int(dic_param.get('channel', 0))
+    invert = dic_param.get('invert', '0') == '1'
+
+    se_name = dic_param.get('se', 'cross').lower()
+
+    if se_name not in STRUCTURAL_ELEMENTS:
+        raise ValueError(
+            f"Unknown structural element: {se_name}. "
+            f"Available: {list(STRUCTURAL_ELEMENTS.keys())}"
+        )
+
+    B = STRUCTURAL_ELEMENTS[se_name]
+
+    A = to_binary(img, threshold, channel, invert)
+
+    skeleton, iterations = morphological_skeleton(A, B)
+
+    result = skeleton.astype(np.uint8) * 255
+
+    output_path = dic_param.get(
+        'output', 'images_output/skeleton.bmp'
+    )
+
+    saveimage(result, output_path)
+
+    print(f"Structural element: {se_name}")
+    print(f"Threshold: {threshold}")
+    print(f"Erosion iterations: {iterations}")
+    print(f"Skeleton pixels: {np.count_nonzero(skeleton)}")
+
+    return skeleton
+
+
+
+
 
 
 if len(sys.argv) == 1:
@@ -614,3 +754,10 @@ elif command == '--osobel':
     
 elif command == '--benchmark':
     doBenchmark(param)
+
+
+elif command == '--skeleton':
+    doSkeleton(param)
+
+elif command == '--region':
+    doRegionMerging(param)
