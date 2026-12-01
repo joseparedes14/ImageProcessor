@@ -673,6 +673,7 @@ def doSkeleton(params):
 
     B = STRUCTURAL_ELEMENTS[se_name]
 
+    threshold = int(dic_param.get('threshold', 127))
     A = to_binary(img, threshold, channel, invert)
 
     skeleton, iterations = morphological_skeleton(A, B)
@@ -695,7 +696,16 @@ def doSkeleton(params):
 
 # ------ task 3 - R1 ------
 
-def region_growing(img, seeds, criterion, connectivity=8):
+def is_similar(criterion, T, v, parent, seedval, mean):
+    if criterion == 'mean':          # close to the region mean
+        return abs(v - mean) <= T
+    elif criterion == 'seed':        # close to the seed
+        return abs(v - seedval) <= T
+    elif criterion == 'neighbor':    # close to the pixel that reached it
+        return abs(v - parent) <= T
+
+
+def region_growing(img, seeds, criterion, T, connectivity=8):
     """
     It receives:
     - img        : grey image
@@ -722,7 +732,8 @@ def region_growing(img, seeds, criterion, connectivity=8):
             continue
         labels[sy, sx] = regionlabel #we paint the seed
         queue = deque([(sy, sx)]) #add to the waitint queue
-        total, count = float(img[sy, sx]), 1  # save the sum of greys and how many pixels has the region
+        seedval = float(img[sy, sx])
+        total, count = seedval, 1 
 
         while queue:
             y, x = queue.popleft() #take the fist pixel on the queue
@@ -731,17 +742,54 @@ def region_growing(img, seeds, criterion, connectivity=8):
                 if 0 <= ny < h and 0 <= nx < w and labels[ny, nx] == 0:
                     # if the nwighour is inside the image
                     # and not yet painted 
-                    if criterion(img[ny, nx], total / count): #we ask if it looks alike the region
+                    v = float(img[ny, nx])
+                    if is_similar(criterion, T, v, float(img[y, x]), seedval, total / count): #we ask if it looks alike the region
 															# comparing its grey with the region's mean
                         labels[ny, nx] = regionlabel #we paint it with the region number
-                        total += float(img[ny, nx])	 # actualization of sum
+                        total += v
                         count += 1	# actualization of the counter
                         queue.append((ny, nx))	 #add to the queue for expanding its neighbours later
     return labels
 
-# Intercambiable criterion: if the difference between the pixel and the mean is <=T, we take it
-def make_threshold_criterion(T):
-    return lambda pixel, mean: abs(float(pixel) - mean) <= T
+
+def merge_regions(img, labels, Tmerge):
+    # join two touching regions if their means differ <= Tmerge
+    n = labels.max()
+    means = [0] + [img[labels == i].mean() if (labels == i).any() else 0
+                   for i in range(1, n + 1)]
+    h, w = labels.shape
+    for y in range(h - 1):
+        for x in range(w - 1):
+            a = labels[y, x]
+            for b in (labels[y, x + 1], labels[y + 1, x]):   # right and down
+                if a != b and a > 0 and b > 0 and abs(means[a] - means[b]) <= Tmerge:
+                    labels[labels == b] = a                  # b becomes a
+    return labels
+
+
+
+def doRegionMerging(params):
+    dic_param = parse_params(params)
+    img = readimage(dic_param['input'])
+    if img.ndim == 3:
+        img = img[:, :, 0]
+
+    T = float(dic_param.get('T', 15))
+    name = dic_param.get('criterion', 'mean')
+    conn = int(dic_param.get('conn', 8))
+
+    # seeds written as row:col,row:col
+    seeds = [tuple(int(v) for v in s.split(':')) for s in dic_param['seeds'].split(',')]
+
+    t0 = time.perf_counter()
+    labels = region_growing(img, seeds, name, T, conn)
+    if 'merge' in dic_param:
+        labels = merge_regions(img, labels, float(dic_param['merge']))
+    print(f"Regions: {len(np.unique(labels[labels > 0]))}   Time: {time.perf_counter() - t0:.3f}s")
+
+    result = labels * (255 // max(labels.max(), 1))     # one grey level per region
+    saveimage(result, dic_param.get('output', 'images_output/region.bmp'))
+    return labels
 
 
 # ---- Parameters -----
