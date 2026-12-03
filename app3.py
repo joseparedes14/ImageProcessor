@@ -838,12 +838,12 @@ def morphological_skeleton(A, B):
     iterations = 0
 
     while np.any(current):
-        opened = opening(current, B)
-        layer = current & ~opened
-
-        skeleton |= layer
-        current = erosion(current, B)
+        eroded = erosion(current, B)            # computed only once
+        opened = dilation(eroded, B)            # opening = dilation of the erosion
+        skeleton |= current & ~opened           # S_k = current \ opening(current)
+        current = eroded                        # next level: one more erosion
         iterations += 1
+
 
     return skeleton, iterations
 
