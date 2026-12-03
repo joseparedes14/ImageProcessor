@@ -269,6 +269,32 @@ The image is thresholded to 1 bit (object = pixel > threshold).
     Example:
         python app2.py --skeleton -input=images_input/shapes.bmp -se=square
 
+--------------------------------------------------
+REGION GROWING (R1)
+--------------------------------------------------
+
+15. --region
+    Segments an image with region growing from the given seeds.
+    Each seed creates a region, and neighbours are added if they
+    fulfil the homogeneity criterion. Optionally, touching regions
+    with similar means are merged at the end.
+
+    Required parameters:
+        -input=PATH         Path to the input image.
+        -seeds=r:c,r:c      Seeds as row:column, separated by commas.
+
+    Optional parameters:
+        -criterion=NAME     mean, seed or neighbor (default: mean).
+        -T=NUMBER           Similarity threshold (default: 15).
+        -conn=4|8           Connectivity (default: 8).
+        -merge=NUMBER       Threshold for the final merging
+                            (if absent, no merging).
+        -output=PATH        Path to save the result
+                            (default: images_output/region.bmp).
+
+    Example:
+        python app2.py --region -input=images_input/lena.bmp -seeds=100:60,200:150 -criterion=seed -T=20 -merge=15
+
 
 """)
 
@@ -862,6 +888,12 @@ def doSkeleton(params):
 
 
 # ------ task 3 - R1 ------
+# Works with grey images (1 channel) and colour images (3 channels).
+# A pixel is a vector, and "similar" means that the distance between
+# two pixels is <= T (for grey images it is just the difference of grey levels).
+
+
+
 
 def is_similar(criterion, T, v, parent, seedval, mean):
     if criterion == 'mean':          # close to the region mean
@@ -900,7 +932,7 @@ def region_growing(img, seeds, criterion, T, connectivity=8):
         labels[sy, sx] = regionlabel #we paint the seed
         queue = deque([(sy, sx)]) #add to the waitint queue
         seedval = float(img[sy, sx])
-        total, count = seedval, 1 
+        total, count = list(seedval), 1 # sum of each channel, and size
 
         while queue:
             y, x = queue.popleft() #take the fist pixel on the queue
@@ -939,7 +971,8 @@ def doRegionMerging(params):
     dic_param = parse_params(params)
     img = readimage(dic_param['input'])
     if img.ndim == 3:
-        img = img[:, :, 0]
+        channel = int(dic_param.get('channel', 0))
+        img = img[:, :, channel]
 
     T = float(dic_param.get('T', 15))
     name = dic_param.get('criterion', 'mean')
