@@ -1456,7 +1456,7 @@ def region_growing(img, seeds, criterion, T, connectivity=8):
         labels[sy, sx] = regionlabel #we paint the seed
         queue = deque([(sy, sx)]) #add to the waitint queue
         seedval = float(img[sy, sx])
-        total, count = seedval, 1, 1 # sum of each channel, and size
+        total, count = seedval, 1  # sum of each channel, and size
 
         while queue:
             y, x = queue.popleft() #take the fist pixel on the queue
@@ -1490,6 +1490,15 @@ def merge_regions(img, labels, Tmerge):
     return labels
 
 
+def pick_seeds(img):
+    """Muestra la imagen; clic = seed, Right click = undo, Enter = ."""
+    plt.imshow(img, cmap='gray')
+    plt.title("Clic = seed | Right click = undo  | Enter = end")
+    clicks = plt.ginput(n=-1, timeout=0)                          
+    plt.close()
+    seeds = [(int(round(y)), int(round(x))) for x, y in clicks]   # (x, y) -> (fila, col)
+    print("Seeds:", ",".join(f"{r}:{c}" for r, c in seeds))
+    return seeds
 
 def doRegionMerging(params):
     dic_param = parse_params(params)
