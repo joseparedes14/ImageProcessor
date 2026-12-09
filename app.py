@@ -7,6 +7,8 @@ import tracemalloc
 import numpy as np
 from datetime import datetime
 import matplotlib.pyplot as plt
+import cv2
+from collections import deque
 # ------ 
 
 
@@ -458,9 +460,130 @@ EXECUTION TIME
     Example:
         python app.py --benchmark -input=images_input/lena.bmp,images_input/boat.bmp
 
+--------------------------------------------------
+MORPHOLOGICAL OPERATIONS (M7)
+--------------------------------------------------
+
+The image is thresholded to 1 bit (object = pixel > threshold).
+
+   Required parameters (for all of them):
+       -input=PATH       Path to the input image.
+
+   Optional parameters (for all of them):
+       -se=NAME          Structural element: cross, square (default: cross).
+                         For --hmt: isolated, endpoint, corner
+                         (default: isolated).
+       -threshold=INTEGER  Binarization threshold (default: 127).
+       -channel=INTEGER  Color channel to use (default: 0).
+                         Ignored for grayscale images.
+       -invert=1         Swaps object and background.
+       -image=1          If present, saves the result as an image.
+       -output=PATH      Path to save the result (only used with -image=1;
+                         default: images_output/<operation>.bmp).
+
+   All of them return the resulting boolean array. Without -image=1
+   nothing is saved or printed, so use it to see the result.
+   (--skeleton is the exception, see below.)
+
+15. --dilation   16. --erosion   17. --opening   18. --closing
+    Basic operations: A (+) B, A (-) B, (A (-) B) (+) B, (A (+) B) (-) B.
+
+    Example:
+        python app2.py --closing -input=images_input/shapes.bmp -se=square -image=1
+
+
+19. --hmt
+    Hit-or-miss transform: (A (-) B1) AND (A^c (-) B2).
+    Available elements:
+        isolated   Isolated pixel (object pixel with all 8 neighbours
+                   in the background).
+        endpoint   End point of a line going to the east.
+        corner     Top-left convex corner.
+
+    Example:
+        python app2.py --hmt -input=images_input/shapes.bmp -se=isolated -image=1
+
+
+20. --skeleton
+    Morphological skeleton S(A) = union of S_k(A). It always saves the
+    image (default images_output/skeleton.bmp) and does not need
+    -image=1. It also prints the structural element, the threshold,
+    the number of erosion iterations and the number of skeleton pixels.
+    Accepts -se=cross|square (default: cross), -threshold, -channel,
+    -invert and -output.
+
+    Example:
+        python app2.py --skeleton -input=images_input/shapes.bmp -se=square
+
+
+--------------------------------------------------
+REGION GROWING (R1)
+--------------------------------------------------
+
+21. --region
+    Segments an image with region growing from the given seeds.
+    Each seed creates a region, and neighbours are added if they
+    fulfil the homogeneity criterion. Optionally, touching regions
+    with similar means are merged at the end.
+
+    Required parameters:
+        -input=PATH         Path to the input image.
+        -seeds=r:c,r:c      Seeds as row:column, separated by commas.
+
+    Optional parameters:
+        -criterion=NAME     mean, seed or neighbor (default: mean).
+                            mean     : pixel close to the current region mean.
+                            seed     : pixel close to the seed value.
+                            neighbor : pixel close to the neighbour that
+                                       reached it.
+        -T=NUMBER           Similarity threshold (default: 15).
+        -conn=4|8           Connectivity (default: 8).
+        -merge=NUMBER       Threshold for the final merging
+                            (if absent, no merging).
+        -channel=INTEGER    Color channel to use (default: 0).
+                            Ignored for grayscale images.
+        -output=PATH        Path to save the result
+                            (default: images_output/region.bmp).
+
+    Notes:
+        The output image has one grey level per region; pixels that
+        do not belong to any region are black. The number of regions
+        and the execution time are printed on screen.
+        A seed that falls inside a region already created by a
+        previous seed is skipped.
+
+    Example:
+        python app2.py --region -input=images_input/lena.bmp -seeds=100:60,200:150 -criterion=seed -T=20 -merge=15
+
+
+--------------------------------------------------
+BINARIZATION (diagnostic)
+--------------------------------------------------
+
+22. --binarize
+    Thresholds the image to 1 bit (object = pixel > threshold) with
+    the same procedure used by the morphological operations, and
+    saves the binary image. It prints the shape and dtype of the
+    image read, its first unique values, and the percentage of
+    object pixels. Useful to choose a good -threshold before using
+    the morphological operations.
+
+    Required parameters:
+        -input=PATH         Path to the input image.
+
+    Optional parameters:
+        -threshold=INTEGER  Binarization threshold (default: 127).
+        -channel=INTEGER    Color channel to use (default: 0).
+                            Ignored for grayscale images.
+        -invert=1           Swaps object and background.
+        -output=PATH        Path to save the result (it is always saved;
+                            default: images_output/binarized.bmp).
+
+    Example:
+        python app2.py --binarize -input=images_input/shapes.bmp -threshold=100 -invert=1
+
 """
 )
-
 
 
 
@@ -475,28 +598,13 @@ def readimage(path):
     
     
     arr = np.array(im.getdata())
-    # .getdata() devuelve los datos como una larga tira de pixeles sin 
-    # organizar en filas y columnas.
-    # Si es en color, arr = [ (255, 0, 0), (100, 150, 200), ... ]
-    # Si es en blanco y negro, arr = [ 0, 1, 4, 2, 132, ...]
     
     if arr.ndim == 1: 
-        # si cada posicion del array tiene un solo valor, es en escala de grises
-        # ese valor es un entero de 8 bits que representa un valor entre 0-255
-        # osea que cada posicion del array guarda un nº entre 0-255, siendo 0 negro y 255 blanco
         numColorChannels = 1
         arr = arr.reshape(im.size[1], im.size[0])
-        # im.size[0] es el ancho, nº columnas
-        # im.size[1] es el alto, nº filas
-        # como la imagen es una cuadrícula y no una fila larga,
-        # hacemos reshape para recortar y ordenar en forma de tabla
-    
+  
     else:
         numColorChannels = arr.shape[1]
-
-        # en una imágen a color, cada píxel tiene 3 números, por eso
-        # la tira plana debe convertirse en una tabla de 3 dimensiones.
-        # En un cubo: alto, ancho y los 3 canales de color.
         arr = arr.reshape(im.size[1], im.size[0], numColorChannels)
 
     return arr
@@ -510,8 +618,6 @@ def saveimage(arr, output=None):
         newIm.save(output)
     else:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        # to avoid using : on names, because on Windows is 
-        # prohibited.
         default_name = f"images_output/result-{timestamp}.bmp"
         newIm.save(default_name)
 
@@ -535,15 +641,10 @@ def doBrightness(params):
     imag = readimage(dic_param['input'])
 
     constant = int(dic_param['value'])
-    # es cuánto vamos a subir/bajar el brillo de todos los píxeles
-    # a la vez
 
     if constant <= 0:
         imag = np.maximum(0, imag + constant)
-        # * como nungun pixel puede bajar de 0, si el cálculo da p.e
-        # -10, pues el maximo será 0
-        # * al hacer img+constant, se le suma constant a cada elemento
-        # de la matriz (a cada pixel)
+
     else:
         imag = np.minimum(255, imag + constant)
 
@@ -624,13 +725,13 @@ def doEnlargement(params):
 def doAMF(params):
     dic_param = parse_params(params)
     imag = readimage(dic_param['input'])
-    # Obtenemos m y n de los parámetros (por defecto 3x3 si no se indican)
+
     m = int(dic_param.get('m', 3))
     n = int(dic_param.get('n', 3))
     imag_new = np.copy(imag)
     height = imag.shape[0]
     width = imag.shape[1]
-    # Calculamos el radio o margen a ignorar en los bordes según el tamaño de la ventana
+   
     offset_m = m // 2
     offset_n = n // 2
     
@@ -651,13 +752,13 @@ def doAMF(params):
 def doMidpoint(params):
     dic_param = parse_params(params)
     imag = readimage(dic_param['input'])
-    # Obtenemos m y n de los parámetros (por defecto 3x3 si no se indican)
+
     m = int(dic_param.get('m', 3))
     n = int(dic_param.get('n', 3))
     imag_new = np.copy(imag)
     height = imag.shape[0]
     width = imag.shape[1]
-    # Calculamos el radio o margen a ignorar en los bordes según el tamaño de la ventana
+
     offset_m = m // 2
     offset_n = n // 2
     
@@ -790,68 +891,41 @@ def doHistogram(params):
 
 # -------- HISTOGRAM CALCULATION ALGORITHM --------- 
 # H1
-'''
-Una imagen oscura o de poco contraste usa solo una parte de los 256 grises, 
-y los detalles quedan "apretados". H1 reparte los grises para que usen todo 
-el rango de forma más uniforme. Así los detalles se separan y se ven mejor
 
-H1 deberían parecerse a las de una distribución uniforme:
-todos los niveles de gris tienen aproximadamente la misma cantidad de píxeles
-
-- Media: 127.5
-- Desviación típica: 73,9
-- Varianza : 5461
-- Asimetría : 0 porque está todo repartido por igual
-- Aplanamiento : -1.2, no hay pico central ni colas extremas
-- Entropia: 8 bits
-
-Buscamos ver que:
-- El contraste sube (+desv.tipica y varianza)
-- Asimetria se equilibria
-- Aplanamiento baja (histograma aplanado y repartido)
-- Entropia alta
-'''
 
 
 def doHUniform(params):
     histogram = doHistogram(params)
-    # devuelve el vector de 256 valores, dividido entre el nº de píxeles
-    # entonces histogram[m] = H(m)/N
-    
+   
     dic_param = parse_params(params)
     img = readimage(dic_param['input'])
 
     s = np.zeros_like(histogram)
-    # es la tabla de transformación.
-    # creamos un vector de 256 ceros, s[f] será el brillo 
-    # nuevo para el brillo antiguo f
+
 
     minimum = int(dic_param.get('minimum', 0))
     maximum = int(dic_param.get('maximum', L-1)) #L-1=255
-    # los convierte a int porque el parseparam los devuelve str
+
 
     if not (0 <= minimum < maximum < L):
         raise ValueError("Invalid minimum or maximum values")
 
-    # cálculo de la tabla
+
     for i in range(len(s)):
         s[i] = (maximum-minimum)*np.sum(histogram[0:i+1]) + minimum
-        # histogram[0:i+1] son los valores H(0)/N ... H(i)/N
+
     s = np.round(s).astype(np.uint8)
-    # redondea al entero mas cercano y convierte e uint8,
-    # porque los brillos son enteros de 0 a 255
+
 
     img_enhanced = np.copy(img)
 
     if img.ndim == 3:
         channel = int(dic_param.get('channel', 0))
         img_enhanced[:, :, channel] = s[img[:, :, channel]]
-        #aplicamos a toda la imágen de gole.
-        # si es en color, solo se transforma el channel elegido
-        # s[img] sustituye cada pixel por s[valor_del_pixel]
+
     else:
         img_enhanced = s[img]
-        # transforma toda la imagen
+
 
     output_path = dic_param.get('output', 'images_output/enhanced_uniform.png')
     saveimage(img_enhanced, output_path)
@@ -863,7 +937,6 @@ def doHUniform(params):
 # ---------- IMAGE CHARACTERISTICS ----------------
 # C1
 def cmean(params):
-    # Mide el brillo medio
     p = doHistogram(params)
     m = np.arange(L)
     mean = np.sum(m * p)
@@ -871,7 +944,6 @@ def cmean(params):
     return mean
 
 def cvariance(params):
-    # Mide el contraste, si es baja, es bajo, ocn histrograma repartido por todo el rango
     p = doHistogram(params)
     m = np.arange(L)
     mean = np.sum(m * p)
@@ -883,7 +955,6 @@ def cvariance(params):
 # C2
 
 def cstdev(params):
-    # Mide el contraste igual. Imagenes con bajo contraste son barras juntas en el centro
     p = doHistogram(params)
     m = np.arange(L)
     mean = np.sum(m * p)
@@ -894,13 +965,6 @@ def cstdev(params):
 
 
 def cvarcoi(params):
-    '''
-    - Valor bajo (por ejemplo, <0,2): poca dispersión en relación con el brillo 
-    medio (o imagen muy brillante con contraste moderado)
-    
-    - Valor alto (por ejemplo,≥0,5–1): mucha dispersión respecto a la media 
-    (o imagen bastante oscura con variaciones notables de luz)
-    '''
     p = doHistogram(params)
     m = np.arange(L)
     mean = np.sum(m * p)
@@ -916,13 +980,7 @@ def cvarcoi(params):
 
 # C3
 def casyco(params):
-    '''
-    Mide hacia qué lado se estira la cola del histograma respecto a la media
-    - Cerca de 0: reparto bastante equilibrado a ambos lados de la media
-    - Positivo >0: cola hacia los valores altos / claros
-    - Negativo <0: cola hacia los valores bajos / oscuros
-    '''
-    
+
     p = doHistogram(params)
     m = np.arange(L)
 
@@ -939,11 +997,6 @@ def casyco(params):
 
 # C4
 def cflaco(params):
-    '''
-    Mide concentración en pico + colas frente a una campana gaussiana (0):
-    - Positivo (>0): más agudo/concentrado en un pico y con colas más pesadas
-    - Negativo (<0): más plano/repartido que una campana normal
-    '''
     p = doHistogram(params)
     m = np.arange(L)
 
@@ -960,13 +1013,6 @@ def cflaco(params):
 
 # C5
 def cvarcoii(params):
-    '''
-    mínimo≈0,0039 máximo=1
-    Mide qué tan concentradas están las probabilidades en pocos niveles de gris
-    - Cerca de 1: histograma muy concentrado, todo de un solo gris 
-    - Cerca de 0,0039: píxeles están muy repartidos entre muchos niveles
-    '''
-    
     p = doHistogram(params)
     result = np.sum(p ** 2)
     print(f"Variation coefficient II: {result}")
@@ -975,14 +1021,6 @@ def cvarcoii(params):
 
 #C6
 def centropy(params):
-    '''
-    Cuánto me sorprende el gris de un píxel que elijo al azar
-    - Baja: un gris domina, casi siempre aciertas
-    - Alta: todos los grises son parecidos en probabilidad, imagen variada. 
-    
-    - Imagen con 2 grises, 50 % y 50 % (0 y 255): entropía = 1 bit
-    - 256 grises, todos iguales: entropía = 8 bits
-    '''
     p = doHistogram(params)
     p = p[p > 0]
     result = -np.sum(p * np.log2(p))
@@ -994,23 +1032,6 @@ def centropy(params):
 
 # ------ Implementation of linear image filtration algorithm in spatial domain basing on convolution --------
 # S4
-'''
-Este y la convolución sirven para dtectar cambios en una direccion concreta.
-
-Aquí ya no se mira el histograma, sino los vecinos de cada píxel. Cada 
-píxel se sustituye por una combinación de él y sus 8 vecinos, según una 
-máscara 3×3. Tu máscara S4 suma 0, así que en zonas lisas da 0 (negro) 
-y solo da valor donde el brillo cambia bruscamente, es decir, en los bordes 
-y detalles. Sirve para extraer detalles en una dirección concreta. 
-La versión optimizada hace lo mismo con menos operaciones.
-
-Cada máscara de S4_MASKS ('S', 'SW', 'W', 'NW') vale para resaltar cambios 
-de brillo o bordes orientados en esa dirección concreta dentro de la imagen.
-- 'S' (Sur / vertical arriba-abajo) : Resalta contrastes entre la zona superior y la inferior
-- 'SW' (Suroeste / diagonal): Resalta cambios orientados en diagonal hacia suroest
-- 'W' (Oeste / horizontal izquierda-derecha): Resalta contrastes entre la parte izquierda y la derecha
-- 'NW' (Noroeste / vertical opuesta a 'S'): Resalta el mismo tipo de contraste vertical que 'S', pero con el sentido opuesto de los peso
-'''
 
 
 S4_MASKS = {
@@ -1030,15 +1051,6 @@ S4_MASKS = {
 
 
 # UNIVERSAL CONVOLUTION
-'''
-Recorres la imagen con una ventana 3x3 centrada en cada pixel y multiplicas cada vecino
-por el meso de la mascara (h). Cada mascara de S4_MASK suma 0, por lo que si 
-- todos los pixeles de la ventana tienen el mismo brillo, la suma se anula y queda en 0.
-- Donde hay un salto brusco de luz/oscuridad, los pesos positivos y negativos no se 
-compensan y sale un valor alto.
-
-Cada máscara está orientada para resaltar más los cambios en una dirección/orientación concreta
-'''
 
 def doConvolution(params):
     dic_param = parse_params(params)
@@ -1063,24 +1075,17 @@ def doConvolution(params):
 
 
 # OPTIMIZED CONVOLUTION
-'''
-sirve para calcular más rápido la misma detección de bordes/detalles 
-que hace doConvolution con la máscara 'S'
-
-
-'''
 
 def doSExDetII(params):
     dic_param = parse_params(params)
-    x = readimage(dic_param['input']).astype(np.int32)   # int32: no uint8 wrap-around
+    x = readimage(dic_param['input']).astype(np.int32)  
 
     P, Q = x.shape[0], x.shape[1]
-    g = x.copy()                                          # borders = original pixels
+    g = x.copy()                                          
     rs = x[:, 0:Q-2] + x[:, 1:Q-1] + x[:, 2:Q]
     g[1:P-1, 1:Q-1] = rs[0:P-2] - rs[2:P] + rs[1:P-1] - 3 * x[1:P-1, 1:Q-1]
 
     result = np.clip(g, 0, L - 1).astype(np.uint8)
-    # np.clip limita los valores en ese intervalo, lo convertimos s uint8 para que sea entero es formato para iamgen de 8 bits
     saveimage(result, dic_param.get('output'))
     return result
 
@@ -1088,18 +1093,7 @@ def doSExDetII(params):
 
 # -------- Implement non-linear image filtration algorithm in the spatial domain -------------
 # O3
-'''
-Una sola máscara direccional puede ver muy bien un borde horizontal y 
-apenas ver uno vertical o diagonal. Sobel resuelve eso combinando dos 
-direcciones.
-- X: mide cuánto cambia el brillo en horizontal
-- Y: mide cuánto cambia el brillo en vertical
-- los combina con √(X²+Y²),para obtener la magnitud o
-"fuerza" del borde en ese píxel, sin importar su orientación. 
-Se llama no lineal por esa raíz cuadrada de la suma de cuadrados. 
 
-Se usa como primer paso para segmentar o  reconocer objetos.
-'''
 
 
 def doSobel(params):
@@ -1141,7 +1135,6 @@ def doSobel(params):
 
 
 # --- Time ---
-# speedup (t_conv / t_opt) = cuántas veces más rápido va la versión optimizada.
 def doBenchmark(params):
     dic_param = parse_params(params)
     print("| Image (size) | doConvolution [s] | doSExDetII [s] | Speedup |")
@@ -1160,9 +1153,390 @@ def doBenchmark(params):
         print(f"| {os.path.basename(path)} ({w}x{h}) | {t_conv:.3f} | {t_opt:.3f} | {t_conv / t_opt:.1f}x |")
 
 
+# -------- MORPHOLOGICAL OPERATIONS (M7) --------
+
+STRUCTURAL_ELEMENTS = {
+    'cross': np.array([[0, 1, 0],
+                       [1, 1, 1],
+                       [0, 1, 0]], dtype=bool),
+
+    'square': np.array([[1, 1, 1],
+                        [1, 1, 1],
+                        [1, 1, 1]], dtype=bool)
+}
+
+
+def to_binary(img, threshold=127, channel=0, invert=False):
+    if img.ndim == 3:
+        img = img[:, :, channel]
+
+    binary = img > threshold
+
+    if invert:
+        binary = ~binary
+
+    return binary
+
+
+def dilation(A, B):
+    height, width = A.shape
+    result = np.zeros_like(A, dtype=bool)
+
+    center_y, center_x = B.shape[0] // 2, B.shape[1] // 2
+
+    for i, j in np.argwhere(B):
+        dy, dx = i - center_y, j - center_x
+
+        src_y0 = max(0, -dy)
+        src_y1 = min(height, height - dy)
+        src_x0 = max(0, -dx)
+        src_x1 = min(width, width - dx)
+
+        dst_y0 = src_y0 + dy
+        dst_y1 = src_y1 + dy
+        dst_x0 = src_x0 + dx
+        dst_x1 = src_x1 + dx
+
+        result[dst_y0:dst_y1, dst_x0:dst_x1] |= \
+            A[src_y0:src_y1, src_x0:src_x1]
+
+    return result
+
+
+def erosion(A, B):
+    height, width = A.shape
+    result = np.ones_like(A, dtype=bool)
+
+    center_y, center_x = B.shape[0] // 2, B.shape[1] // 2
+
+    for i, j in np.argwhere(B):
+        dy, dx = i - center_y, j - center_x
+
+        shifted = np.zeros_like(A, dtype=bool)
+
+        src_y0 = max(0, dy)
+        src_y1 = min(height, height + dy)
+        src_x0 = max(0, dx)
+        src_x1 = min(width, width + dx)
+
+        dst_y0 = src_y0 - dy
+        dst_y1 = src_y1 - dy
+        dst_x0 = src_x0 - dx
+        dst_x1 = src_x1 - dx
+
+        shifted[dst_y0:dst_y1, dst_x0:dst_x1] = \
+            A[src_y0:src_y1, src_x0:src_x1]
+
+        result &= shifted
+
+    return result
+
+
+def opening(A, B):
+    return dilation(erosion(A, B), B)
+
+
+def closing(A, B):
+    return erosion(dilation(A, B), B)
+
+
+def hit_or_miss(A, B1, B2):
+    # HMT(A) = (A erosion B1) AND (A^c erosion B2); B1 (hit) and B2 (miss) must be disjoint
+    if np.any(B1 & B2):
+        raise ValueError("HMT: B1 (hit) and B2 (miss) must be disjoint")
+    return erosion(A, B1) & erosion(~A, B2)
+
+
+# Pairs (B1 = must be object, B2 = must be background); 0 in both = don't care
+HMT_ELEMENTS = {
+    # isolated pixel: only the centre is object, the 8 neighbours are background
+    'isolated': (np.array([[0, 0, 0],
+                           [0, 1, 0],
+                           [0, 0, 0]], dtype=bool),
+                 np.array([[1, 1, 1],
+                           [1, 0, 1],
+                           [1, 1, 1]], dtype=bool)),
+    # end point of a line going to the east
+    'endpoint': (np.array([[0, 0, 0],
+                           [0, 1, 1],
+                           [0, 0, 0]], dtype=bool),
+                 np.array([[1, 1, 0],
+                           [1, 0, 0],
+                           [1, 1, 0]], dtype=bool)),
+    # top-left convex corner
+    'corner': (np.array([[0, 0, 0],
+                         [0, 1, 1],
+                         [0, 1, 0]], dtype=bool),
+               np.array([[1, 1, 0],
+                         [1, 0, 0],
+                         [0, 0, 0]], dtype=bool)),
+}
+
+
+# ---- Shared helpers for the morphological commands ----
+
+def load_binary_input(dic_param):
+    img = readimage(dic_param['input'])
+    channel = int(dic_param.get('channel', 0))
+    invert = dic_param.get('invert', '0') == '1'
+    threshold = int(dic_param.get('threshold', 127))
+    return to_binary(img, threshold, channel, invert)
+
+
+def get_structural_element(dic_param, key='se', default='cross'):
+    name = dic_param.get(key, default).lower()
+    if name not in STRUCTURAL_ELEMENTS:
+        raise ValueError(
+            f"Unknown structural element: {name}. "
+            f"Available: {list(STRUCTURAL_ELEMENTS.keys())}"
+        )
+    return name, STRUCTURAL_ELEMENTS[name]
+
+
+def save_binary(result, dic_param, default_output, force=False):
+    # saves only if -image=1 (or force=True)
+    if force or dic_param.get('image', '0') == '1':
+        saveimage(result.astype(np.uint8) * 255,
+                  dic_param.get('output', default_output))
+
+
+def doDilation(params):
+    dic_param = parse_params(params)
+    A = load_binary_input(dic_param)
+    name, B = get_structural_element(dic_param)
+
+    result = dilation(A, B)
+
+    save_binary(result, dic_param, 'images_output/dilation.bmp')
+    return result
+
+
+def doErosion(params):
+    dic_param = parse_params(params)
+    A = load_binary_input(dic_param)
+    name, B = get_structural_element(dic_param)
+
+    result = erosion(A, B)
+
+    save_binary(result, dic_param, 'images_output/erosion.bmp')
+    return result
+
+
+def doOpening(params):
+    dic_param = parse_params(params)
+    A = load_binary_input(dic_param)
+    name, B = get_structural_element(dic_param)
+
+    result = opening(A, B)
+
+    save_binary(result, dic_param, 'images_output/opening.bmp')
+    return result
+
+
+def doClosing(params):
+    dic_param = parse_params(params)
+    A = load_binary_input(dic_param)
+    name, B = get_structural_element(dic_param)
+
+    result = closing(A, B)
+
+    save_binary(result, dic_param, 'images_output/closing.bmp')
+    return result
+
+
+def doHMT(params):
+    dic_param = parse_params(params)
+    A = load_binary_input(dic_param)
+
+    name = dic_param.get('se', 'isolated').lower()
+    if name not in HMT_ELEMENTS:
+        raise ValueError(
+            f"Unknown HMT structural element: {name}. "
+            f"Available: {list(HMT_ELEMENTS.keys())}"
+        )
+    B1, B2 = HMT_ELEMENTS[name]
+
+    result = hit_or_miss(A, B1, B2)
+
+    save_binary(result, dic_param, 'images_output/hmt.bmp')
+    return result
+
+
+def morphological_skeleton(A, B):
+    skeleton = np.zeros_like(A, dtype=bool)
+    current = A.copy()
+    iterations = 0
+
+    while np.any(current):
+        eroded = erosion(current, B)            # computed only once
+        opened = dilation(eroded, B)            # opening = dilation of the erosion
+        skeleton |= current & ~opened           # S_k = current \ opening(current)
+        current = eroded                        # next level: one more erosion
+        iterations += 1
+
+
+    return skeleton, iterations
+
+
+def doSkeleton(params):
+    dic_param = parse_params(params)
+
+    img = readimage(dic_param['input'])
+
+    channel = int(dic_param.get('channel', 0))
+    invert = dic_param.get('invert', '0') == '1'
+
+    se_name = dic_param.get('se', 'cross').lower()
+
+    if se_name not in STRUCTURAL_ELEMENTS:
+        raise ValueError(
+            f"Unknown structural element: {se_name}. "
+            f"Available: {list(STRUCTURAL_ELEMENTS.keys())}"
+        )
+
+    B = STRUCTURAL_ELEMENTS[se_name]
+
+    threshold = int(dic_param.get('threshold', 127))
+    A = to_binary(img, threshold, channel, invert)
+
+    skeleton, iterations = morphological_skeleton(A, B)
+
+    result = skeleton.astype(np.uint8) * 255
+
+    output_path = dic_param.get(
+        'output', 'images_output/skeleton.bmp'
+    )
+
+    saveimage(result, output_path)
+
+    print(f"Structural element: {se_name}")
+    print(f"Threshold: {threshold}")
+    print(f"Erosion iterations: {iterations}")
+    print(f"Skeleton pixels: {np.count_nonzero(skeleton)}")
+
+    return skeleton
+
+
+# ------ task 3 - R1 ------
+
+def is_similar(criterion, T, v, parent, seedval, mean):
+    if criterion == 'mean':          # close to the region mean
+        return abs(v - mean) <= T
+    elif criterion == 'seed':        # close to the seed
+        return abs(v - seedval) <= T
+    elif criterion == 'neighbor':    # close to the pixel that reached it
+        return abs(v - parent) <= T
+
+
+def region_growing(img, seeds, criterion, T, connectivity=8):
+    """
+    It receives:
+    - img        : grey image
+    - seeds      : start point
+    - criterion  : bool function that decides if the neighbor is similar enough
+    - conectivity: how many neighbours we look
+    """
+    h, w = img.shape
+    labels = np.zeros((h, w), dtype=np.int32) # a table of the same size as the image
+											  # a 0 means the pixel is not yet assigned to a region
+											  # A 1 means the pixel belongs to region 1
+											  # A 2 means the pixel belongs to region 2
+
+    if connectivity == 8:
+        # Up, down, left, right, and 4 diagonals
+        neigh = [(-1,-1),(-1,0),(-1,1),(0,-1),(0,1),(1,-1),(1,0),(1,1)]
+    else:
+        # Up, down, left, right
+        neigh = [(-1,0),(0,-1),(0,1),(1,0)]
+
+	# now for each seed we give a number (1,2,3,..) its the 'color' of that region and its coordinates
+    for regionlabel, (sy, sx) in enumerate(seeds, start=1):
+        if labels[sy, sx] != 0: # if that pixel was painted by other region, saltatelo
+            continue
+        labels[sy, sx] = regionlabel #we paint the seed
+        queue = deque([(sy, sx)]) #add to the waitint queue
+        seedval = float(img[sy, sx])
+        total, count = seedval, 1, 1 # sum of each channel, and size
+
+        while queue:
+            y, x = queue.popleft() #take the fist pixel on the queue
+            for dy, dx in neigh:	#see the neighbour
+                ny, nx = y + dy, x + dx
+                if 0 <= ny < h and 0 <= nx < w and labels[ny, nx] == 0:
+                    # if the nwighour is inside the image
+                    # and not yet painted 
+                    v = float(img[ny, nx])
+                    if is_similar(criterion, T, v, float(img[y, x]), seedval, total / count): #we ask if it looks alike the region
+															# comparing its grey with the region's mean
+                        labels[ny, nx] = regionlabel #we paint it with the region number
+                        total += v
+                        count += 1	# actualization of the counter
+                        queue.append((ny, nx))	 #add to the queue for expanding its neighbours later
+    return labels
+
+
+def merge_regions(img, labels, Tmerge):
+    # join two touching regions if their means differ <= Tmerge
+    n = labels.max()
+    means = [0] + [img[labels == i].mean() if (labels == i).any() else 0
+                   for i in range(1, n + 1)]
+    h, w = labels.shape
+    for y in range(h - 1):
+        for x in range(w - 1):
+            a = labels[y, x]
+            for b in (labels[y, x + 1], labels[y + 1, x]):   # right and down
+                if a != b and a > 0 and b > 0 and abs(means[a] - means[b]) <= Tmerge:
+                    labels[labels == b] = a                  # b becomes a
+    return labels
+
+
+
+def doRegionMerging(params):
+    dic_param = parse_params(params)
+    img = readimage(dic_param['input'])
+    if img.ndim == 3:
+        channel = int(dic_param.get('channel', 0))
+        img = img[:, :, channel]
+
+    T = float(dic_param.get('T', 15))
+    name = dic_param.get('criterion', 'mean')
+    conn = int(dic_param.get('conn', 8))
+
+    # seeds written as row:col,row:col
+    seeds = [tuple(int(v) for v in s.split(':')) for s in dic_param['seeds'].split(',')]
+
+    t0 = time.perf_counter()
+    labels = region_growing(img, seeds, name, T, conn)
+    if 'merge' in dic_param:
+        labels = merge_regions(img, labels, float(dic_param['merge']))
+    print(f"Regions: {len(np.unique(labels[labels > 0]))}   Time: {time.perf_counter() - t0:.3f}s")
+
+    result = labels * (255 // max(labels.max(), 1)) # one grey level per region
+    saveimage(result, dic_param.get('output', 'images_output/region.bmp'))
+    return labels
+
+def doBinarize(params):
+    dic_param = parse_params(params)
+    A = load_binary_input(dic_param)          
+
+    img = readimage(dic_param['input'])       
+    print("shape:", img.shape, " dtype:", img.dtype)
+    print("valores únicos leídos:", np.unique(img)[:10])
+    print(f"Object: {A.mean() * 100:.2f} %  ({np.count_nonzero(A)} pixels)")
+
+    save_binary(A, dic_param, 'images_output/binarized.bmp', force=True)
+    return A
+
+
+
+# ---- Parameters -----
 
 if len(sys.argv) == 1:
     print("No command line parameters given.\n")
+    sys.exit()
+
+if sys.argv[1] == '--help':
+    show_help()
     sys.exit()
 
 if len(sys.argv) == 2 and sys.argv[1] != '--help':
@@ -1171,67 +1545,10 @@ if len(sys.argv) == 2 and sys.argv[1] != '--help':
 
 command = sys.argv[1]
 param = sys.argv[2:]
-# .....
 
 
 
-
-
-
-
-
-
-
-if command == '--brightness':
-    doBrightness(param)
-
-elif command == '--hflip':
-    doHorFlip(param)
-
-elif command == '--vflip':
-    doVerFlip(param)
-
-elif command == '--dflip':
-    doDiagonalFlip(param)
-
-elif command == '--contrast':
-    doContrast(param)
-
-elif command == '--negative':
-    doNegative(param)
-
-elif command == '--shrink':
-    doShrink(param)
-
-elif command == '--enlarge':
-    doEnlargement(param)
-
-elif command == '--mse':
-    doMSE(param)
-
-elif command == '--pmse':
-    doPMSE(param)
-    
-elif command == '--md':
-    doMD(param)
-
-elif command == '--mid':
-       doMidpoint(param)
-
-elif command == '--amean':
-    doAMF(param)
-
-
-elif command == '--help':
-    show_help()
-
-elif command == '--psnr':
-    doPSNR(param)
-
-elif command == '--snr':
-    doSNR(param)
-
-elif command == '--histogram':
+if command == '--histogram':
     doHistogram(param)
 
 elif command == '--huniform':
@@ -1239,13 +1556,12 @@ elif command == '--huniform':
 
 elif command == '--cmean':
     cmean(param)
-
+    
 elif command == '--cvariance':
     cvariance(param)
 
 elif command == '--cstdev':
     cstdev(param)
-
 elif command == '--cvarcoi':
     cvarcoi(param)
 
@@ -1260,15 +1576,40 @@ elif command == '--cvarcoii':
 
 elif command == '--centropy':
     centropy(param)
-
 elif command == '--convolution':
     doConvolution(param)
 
 elif command == '--sexdetii':
     doSExDetII(param)
 
+
 elif command == '--osobel':
     doSobel(param)
-
+    
 elif command == '--benchmark':
     doBenchmark(param)
+
+
+elif command == '--dilation':
+    doDilation(param)
+
+elif command == '--erosion':
+    doErosion(param)
+
+elif command == '--opening':
+    doOpening(param)
+
+elif command == '--closing':
+    doClosing(param)
+
+elif command == '--hmt':
+    doHMT(param)
+
+elif command == '--skeleton':
+    doSkeleton(param)
+
+elif command == '--region':
+    doRegionMerging(param)
+
+elif command == '--binarize':
+    doBinarize(param)
