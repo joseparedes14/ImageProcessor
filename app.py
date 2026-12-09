@@ -528,7 +528,11 @@ REGION GROWING (R1)
 
     Required parameters:
         -input=PATH         Path to the input image.
+
+    Optional parameters:
         -seeds=r:c,r:c      Seeds as row:column, separated by commas.
+                            If absent (or -seeds=pick), the image is shown
+                            and the seeds are chosen by clicking on it.
 
     Optional parameters:
         -criterion=NAME     mean, seed or neighbor (default: mean).
@@ -1512,7 +1516,10 @@ def doRegionMerging(params):
     conn = int(dic_param.get('conn', 8))
 
     # seeds written as row:col,row:col
-    seeds = [tuple(int(v) for v in s.split(':')) for s in dic_param['seeds'].split(',')]
+    if dic_param.get('seeds', 'pick') == 'pick':      # sin -seeds, o -seeds=pick
+        seeds = pick_seeds(img)
+    else:
+        seeds = [tuple(int(v) for v in s.split(':')) for s in dic_param['seeds'].split(',')]
 
     t0 = time.perf_counter()
     labels = region_growing(img, seeds, name, T, conn)
