@@ -465,6 +465,7 @@ MORPHOLOGICAL OPERATIONS (M7)
 --------------------------------------------------
 
 The image is thresholded to 1 bit (object = pixel > threshold).
+Pixels outside the image are treated as background.
 
    Required parameters (for all of them):
        -input=PATH       Path to the input image.
@@ -477,34 +478,41 @@ The image is thresholded to 1 bit (object = pixel > threshold).
        -channel=INTEGER  Color channel to use (default: 0).
                          Ignored for grayscale images.
        -invert=1         Swaps object and background.
-       -image=1          If present, saves the result as an image.
+       -image=1          Saves the result as an image (only the value 1
+                         enables it).
        -output=PATH      Path to save the result (only used with -image=1;
                          default: images_output/<operation>.bmp).
 
-   All of them return the resulting boolean array. Without -image=1
-   nothing is saved or printed, so use it to see the result.
+   The operations compute a boolean array. Without -image=1 nothing
+   is saved or printed, so always use -image=1 to see the result.
    (--skeleton is the exception, see below.)
 
-15. --dilation   16. --erosion   17. --opening   18. --closing
+30. --dilation   31. --erosion   32. --opening   33. --closing
     Basic operations: A (+) B, A (-) B, (A (-) B) (+) B, (A (+) B) (-) B.
 
     Example:
-        python app2.py --closing -input=images_input/shapes.bmp -se=square -image=1
+        python app.py --closing -input=images_input/shapes.bmp -se=square -image=1
 
 
-19. --hmt
+34. --hmt
     Hit-or-miss transform: (A (-) B1) AND (A^c (-) B2).
-    Available elements:
+    Available elements (positions not listed are "don't care"):
         isolated   Isolated pixel (object pixel with all 8 neighbours
                    in the background).
-        endpoint   End point of a line going to the east.
-        corner     Top-left convex corner.
+        endpoint   Left end of a horizontal line: the pixel and its east
+                   neighbour are object; N, NW, W, SW and S are background.
+        corner     Top-left convex corner: the pixel, its east and south
+                   neighbours are object; N, NW and W are background.
+
+    Notes:
+        Pixels whose element reaches outside the image are never
+        detected, so objects touching the border are not matched there.
 
     Example:
-        python app2.py --hmt -input=images_input/shapes.bmp -se=isolated -image=1
+        python app.py --hmt -input=images_input/shapes.bmp -se=isolated -image=1
 
 
-20. --skeleton
+35. --skeleton
     Morphological skeleton S(A) = union of S_k(A). It always saves the
     image (default images_output/skeleton.bmp) and does not need
     -image=1. It also prints the structural element, the threshold,
@@ -513,14 +521,14 @@ The image is thresholded to 1 bit (object = pixel > threshold).
     -invert and -output.
 
     Example:
-        python app2.py --skeleton -input=images_input/shapes.bmp -se=square
+        python app.py --skeleton -input=images_input/shapes.bmp -se=square
 
 
 --------------------------------------------------
 REGION GROWING (R1)
 --------------------------------------------------
 
-21. --region
+36. --region
     Segments an image with region growing from the given seeds.
     Each seed creates a region, and neighbours are added if they
     fulfil the homogeneity criterion. Optionally, touching regions
@@ -528,11 +536,8 @@ REGION GROWING (R1)
 
     Required parameters:
         -input=PATH         Path to the input image.
-
-    Optional parameters:
-        -seeds=r:c,r:c      Seeds as row:column, separated by commas.
-                            If absent (or -seeds=pick), the image is shown
-                            and the seeds are chosen by clicking on it.
+        -seeds=r:c,r:c      Seeds as row:column, separated by commas
+                            (no spaces). They must be inside the image.
 
     Optional parameters:
         -criterion=NAME     mean, seed or neighbor (default: mean).
@@ -540,8 +545,10 @@ REGION GROWING (R1)
                             seed     : pixel close to the seed value.
                             neighbor : pixel close to the neighbour that
                                        reached it.
+                            Any other name makes no region grow.
         -T=NUMBER           Similarity threshold (default: 15).
-        -conn=4|8           Connectivity (default: 8).
+        -conn=4|8           Connectivity (default: 8). Any value other
+                            than 8 is treated as 4.
         -merge=NUMBER       Threshold for the final merging
                             (if absent, no merging).
         -channel=INTEGER    Color channel to use (default: 0).
@@ -553,39 +560,12 @@ REGION GROWING (R1)
         The output image has one grey level per region; pixels that
         do not belong to any region are black. The number of regions
         and the execution time are printed on screen.
-        A seed that falls inside a region already created by a
-        previous seed is skipped.
+        Seeds are processed in order: each region grows completely
+        before the next seed is used, and a seed that falls inside a
+        region already created by a previous seed is skipped.
 
     Example:
-        python app2.py --region -input=images_input/lena.bmp -seeds=100:60,200:150 -criterion=seed -T=20 -merge=15
-
-
---------------------------------------------------
-BINARIZATION (diagnostic)
---------------------------------------------------
-
-22. --binarize
-    Thresholds the image to 1 bit (object = pixel > threshold) with
-    the same procedure used by the morphological operations, and
-    saves the binary image. It prints the shape and dtype of the
-    image read, its first unique values, and the percentage of
-    object pixels. Useful to choose a good -threshold before using
-    the morphological operations.
-
-    Required parameters:
-        -input=PATH         Path to the input image.
-
-    Optional parameters:
-        -threshold=INTEGER  Binarization threshold (default: 127).
-        -channel=INTEGER    Color channel to use (default: 0).
-                            Ignored for grayscale images.
-        -invert=1           Swaps object and background.
-        -output=PATH        Path to save the result (it is always saved;
-                            default: images_output/binarized.bmp).
-
-    Example:
-        python app2.py --binarize -input=images_input/shapes.bmp -threshold=100 -invert=1
-
+        python app.py --region -input=images_input/lena.bmp -seeds=100:60,200:150 -criterion=seed -T=20 -merge=15
 """
 )
 
@@ -1422,6 +1402,12 @@ def doSkeleton(params):
 
 
 # ------ task 3 - R1 ------
+# Works with grey images (1 channel) and colour images (3 channels).
+# A pixel is a vector, and "similar" means that the distance between
+# two pixels is <= T (for grey images it is just the difference of grey levels).
+
+
+
 
 def is_similar(criterion, T, v, parent, seedval, mean):
     if criterion == 'mean':          # close to the region mean
@@ -1460,7 +1446,7 @@ def region_growing(img, seeds, criterion, T, connectivity=8):
         labels[sy, sx] = regionlabel #we paint the seed
         queue = deque([(sy, sx)]) #add to the waitint queue
         seedval = float(img[sy, sx])
-        total, count = seedval, 1  # sum of each channel, and size
+        total, count = list(seedval), 1 # sum of each channel, and size
 
         while queue:
             y, x = queue.popleft() #take the fist pixel on the queue
@@ -1480,29 +1466,33 @@ def region_growing(img, seeds, criterion, T, connectivity=8):
 
 
 def merge_regions(img, labels, Tmerge):
-    # join two touching regions if their means differ <= Tmerge
+    # une dos regiones vecinas si se tocan y el promedio de brillo/intensidad de img en ambas regiones 
+    # se parece lo suficiente (la diferencia entre sus medias es menor o igual que Tmerge)
     n = labels.max()
     means = [0] + [img[labels == i].mean() if (labels == i).any() else 0
                    for i in range(1, n + 1)]
+    
+    # means[i] es el valor medio de img en todos los píxeles que tienen etiqueta i
+    
+    
     h, w = labels.shape
     for y in range(h - 1):
         for x in range(w - 1):
-            a = labels[y, x]
-            for b in (labels[y, x + 1], labels[y + 1, x]):   # right and down
+            a = labels[y, x] # Toma la etiqueta actual y mira dos vecinos
+            for b in (labels[y, x + 1], labels[y + 1, x]):
+                # labels[y, x + 1]: el píxel de la derecha
+                # labels[y + 1, x]: el píxel de abajo
+                
                 if a != b and a > 0 and b > 0 and abs(means[a] - means[b]) <= Tmerge:
-                    labels[labels == b] = a                  # b becomes a
+                    # Sólo se unen si se cumplen las cosas a la vez:
+                    #  a != b: son regiones distintas.
+                    #  a > 0 and b > 0: ambas tienen etiqueta válida (no son 0).
+                    #  abs(means[a] - means[b]) <= Tmerge: la diferencia entre sus medias no supera Tmerge
+                    labels[labels == b] = a  # todos los píxeles que tenían etiqueta b pasan a tener la etiqueta a. A partir de ese momento quedan fusionados bajo el mismo número a
+                    means[a] = img[labels == a].mean()
     return labels
 
 
-def pick_seeds(img):
-    """Muestra la imagen; clic = seed, Right click = undo, Enter = ."""
-    plt.imshow(img, cmap='gray')
-    plt.title("Clic = seed | Right click = undo  | Enter = end")
-    clicks = plt.ginput(n=-1, timeout=0)                          
-    plt.close()
-    seeds = [(int(round(y)), int(round(x))) for x, y in clicks]   # (x, y) -> (fila, col)
-    print("Seeds:", ",".join(f"{r}:{c}" for r, c in seeds))
-    return seeds
 
 def doRegionMerging(params):
     dic_param = parse_params(params)
@@ -1511,37 +1501,31 @@ def doRegionMerging(params):
         channel = int(dic_param.get('channel', 0))
         img = img[:, :, channel]
 
-    T = float(dic_param.get('T', 15))
-    name = dic_param.get('criterion', 'mean')
-    conn = int(dic_param.get('conn', 8))
+    T = float(dic_param.get('T', 15)) # tolerancia o umbral para crecer regiones
+    name = dic_param.get('criterion', 'mean') # criterio de crecimiento
+    conn = int(dic_param.get('conn', 8)) # conectividad de vecinos, 8 por defecto
+    
 
-    # seeds written as row:col,row:col
-    if dic_param.get('seeds', 'pick') == 'pick':      # sin -seeds, o -seeds=pick
-        seeds = pick_seeds(img)
-    else:
-        seeds = [tuple(int(v) for v in s.split(':')) for s in dic_param['seeds'].split(',')]
+    # la semilla es un punto inicial (una coordenada) que tú eliges dentro de la imagen para decirle al 
+    # algoritmo: "empieza a pintar aquí y ve contagiando a los píxeles de al lado que se parezcan.
+    # convierte un texto como "10:20,50:60" en una lista de coordenadas (fila, columna): [(10, 20), (50, 60)].
+    seeds = [tuple(int(v) for v in s.split(':')) for s in dic_param['seeds'].split(',')]
 
     t0 = time.perf_counter()
-    labels = region_growing(img, seeds, name, T, conn)
+    labels = region_growing(img, seeds, name, T, conn) # expande cada semilla formando regiones etiquetadas en labels
     if 'merge' in dic_param:
         labels = merge_regions(img, labels, float(dic_param['merge']))
     print(f"Regions: {len(np.unique(labels[labels > 0]))}   Time: {time.perf_counter() - t0:.3f}s")
 
-    result = labels * (255 // max(labels.max(), 1)) # one grey level per region
+    
+    # Pintar cada región de un gris distinto. 
+    result = labels * (255 // max(labels.max(), 1))
+    # Como las etiquetas (1, 2, 3...) son números pequeños y en una imagen de 8 bits se 
+    # verían casi negras, multiplica labels por 255 // max(labels.max(), 1) para repartir 
+    # distintos niveles de gris entre las regiones.
+    
     saveimage(result, dic_param.get('output', 'images_output/region.bmp'))
     return labels
-
-def doBinarize(params):
-    dic_param = parse_params(params)
-    A = load_binary_input(dic_param)          
-
-    img = readimage(dic_param['input'])       
-    print("shape:", img.shape, " dtype:", img.dtype)
-    print("valores únicos leídos:", np.unique(img)[:10])
-    print(f"Object: {A.mean() * 100:.2f} %  ({np.count_nonzero(A)} pixels)")
-
-    save_binary(A, dic_param, 'images_output/binarized.bmp', force=True)
-    return A
 
 
 
@@ -1626,6 +1610,3 @@ elif command == '--skeleton':
 
 elif command == '--region':
     doRegionMerging(param)
-
-elif command == '--binarize':
-    doBinarize(param)
