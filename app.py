@@ -1546,22 +1546,71 @@ if len(sys.argv) == 2 and sys.argv[1] != '--help':
 command = sys.argv[1]
 param = sys.argv[2:]
 
+if command == '--brightness':
+    doBrightness(param)
 
+elif command == '--contrast':
+    doContrast(param)
 
-if command == '--histogram':
+elif command == '--negative':
+    doNegative(param)
+
+# Geometric transformations
+elif command == '--hflip':
+    doHorFlip(param)
+
+elif command == '--vflip':
+    doVerFlip(param)
+
+elif command == '--dflip':
+    doDiagonalFlip(param)
+
+elif command == '--shrink':
+    doShrink(param)
+
+elif command == '--enlarge':
+    doEnlargement(param)
+
+# Noise removal
+elif command == '--amean':
+    doAMF(param)
+
+elif command == '--mid':
+    doMidpoint(param)
+
+# Quality metrics
+elif command == '--mse':
+    doMSE(param)
+
+elif command == '--pmse':
+    doPMSE(param)
+
+elif command == '--snr':
+    doSNR(param)
+
+elif command == '--psnr':
+    doPSNR(param)
+
+elif command == '--md':
+    doMD(param)
+
+# Histograms
+elif command == '--histogram':
     doHistogram(param)
 
 elif command == '--huniform':
     doHUniform(param)
 
+# Image characteristics
 elif command == '--cmean':
     cmean(param)
-    
+
 elif command == '--cvariance':
     cvariance(param)
 
 elif command == '--cstdev':
     cstdev(param)
+
 elif command == '--cvarcoi':
     cvarcoi(param)
 
@@ -1576,20 +1625,21 @@ elif command == '--cvarcoii':
 
 elif command == '--centropy':
     centropy(param)
+
+# Linear / non-linear filtering
 elif command == '--convolution':
     doConvolution(param)
 
 elif command == '--sexdetii':
     doSExDetII(param)
 
-
 elif command == '--osobel':
     doSobel(param)
-    
+
 elif command == '--benchmark':
     doBenchmark(param)
 
-
+# Morphological operations
 elif command == '--dilation':
     doDilation(param)
 
@@ -1608,5 +1658,6 @@ elif command == '--hmt':
 elif command == '--skeleton':
     doSkeleton(param)
 
+# Region growing
 elif command == '--region':
     doRegionMerging(param)
