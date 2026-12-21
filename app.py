@@ -1528,6 +1528,168 @@ def doRegionMerging(params):
     return labels
 
 
+# ------ task 4 - T2: FFT with decimation in frequency domain ------
+
+def is_power_of_two(n):
+    return n > 0 and (n & (n - 1)) == 0
+
+
+def bit_reverse_indices(n):
+    # rev[k] = k with its bits written backwards (needed to reorder the DIF output)
+    bits = n.bit_length() - 1
+    k = np.arange(n)
+    rev = np.zeros(n, dtype=np.int64)
+    for b in range(bits):
+        rev |= ((k >> b) & 1) << (bits - 1 - b)
+    return rev
+
+
+def fft_dif_axis(a, axis, inverse=False):
+    """
+    In-place 1D radix-2 FFT with decimation in frequency, applied to every
+    row (axis=1) or every column (axis=0) of the complex C-contiguous matrix a.
+    No normalization is applied here.
+
+    One stage of the algorithm (size = length of the current sub-transform):
+        X(2k)   = DFT_{size/2}{ x(n) + x(n + size/2) }
+        X(2k+1) = DFT_{size/2}{ (x(n) - x(n + size/2)) * W_size^n }
+    The two halves are overwritten with these values, so no extra array of
+    full size is needed (only one temporary of half size per stage). After the
+    last stage the result is in bit-reversed order and is reordered in place.
+    """
+    N = a.shape[axis]
+    if N == 1:
+        return a
+    sign = 1 if inverse else -1
+    W = np.exp(sign * 2j * np.pi * np.arange(N // 2) / N)   # W_N^n, computed once
+
+    size = N
+    while size > 1:
+        half = size // 2
+        w = W[::N // size]                                  # W_size^n = W_N^(n*N/size)
+        if axis == 0:
+            v = a.reshape(N // size, size, a.shape[1])      # view, not a copy
+            top, bot = v[:, :half, :], v[:, half:, :]
+            w = w[None, :, None]
+        else:
+            v = a.reshape(a.shape[0], N // size, size)
+            top, bot = v[:, :, :half], v[:, :, half:]
+            w = w[None, None, :]
+        diff = top - bot                 # x(n) - x(n+size/2)
+        top += bot                       # x(n) + x(n+size/2)
+        np.multiply(diff, w, out=bot)    # (x(n) - x(n+size/2)) * W_size^n
+        size = half
+
+    # Bit-reversal reordering (swap each pair only once)
+    rev = bit_reverse_indices(N)
+    i = np.nonzero(np.arange(N) < rev)[0]
+    j = rev[i]
+    if axis == 0:
+        tmp = a[i].copy(); a[i] = a[j]; a[j] = tmp
+    else:
+        tmp = a[:, i].copy(); a[:, i] = a[:, j]; a[:, j] = tmp
+    return a
+
+
+def fft2_dif(x, inverse=False):
+    """Fast 2D (N x M) DFT / IDFT, DIF, scaled by 1/sqrt(N*M) in both directions."""
+    a = np.array(x, dtype=np.complex128, order='C')         # the only full-size copy
+    N, M = a.shape
+    if not (is_power_of_two(N) and is_power_of_two(M)):
+        raise ValueError(f"Fast FFT needs power-of-two dimensions, got {N}x{M}.")
+    fft_dif_axis(a, 0, inverse)      # M transforms of N points (columns)
+    fft_dif_axis(a, 1, inverse)      # N transforms of M points (rows)
+    a *= 1.0 / np.sqrt(N * M)
+    return a
+
+
+def dft_axis_slow(x, axis, inverse=False):
+    """1D DFT of every column (axis=0) or row (axis=1), straight from the definition:
+    X(k) = sum_n x(n) * W^(nk). One full sum per output index, O(N^2) operations."""
+    N = x.shape[axis]
+    n = np.arange(N)
+    sign = 1 if inverse else -1
+    out = np.empty_like(x)
+    for k in range(N):
+        w = np.exp(sign * 2j * np.pi * ((n * k) % N) / N)
+        if axis == 0:
+            out[k, :] = (w[:, None] * x).sum(axis=0)
+        else:
+            out[:, k] = (x * w[None, :]).sum(axis=1)
+    return out
+
+
+def dft2_slow(x, inverse=False):
+    """Direct 2D DFT / IDFT from the definition, scaled by 1/sqrt(N*M)."""
+    x = np.asarray(x, dtype=np.complex128)
+    N, M = x.shape
+    return dft_axis_slow(dft_axis_slow(x, 0, inverse), 1, inverse) / np.sqrt(N * M)
+
+
+def transform2d(x, method='fast', inverse=False):
+    if method == 'slow':
+        return dft2_slow(x, inverse)
+    if method == 'fast':
+        return fft2_dif(x, inverse)
+    raise ValueError("-method must be 'fast' or 'slow'.")
+
+
+def shift_spectrum(X):
+    # Moves the zero frequency (0,0) to the centre of the image
+    return np.roll(X, (X.shape[0] // 2, X.shape[1] // 2), axis=(0, 1))
+
+
+def spectrum_image(X):
+    # Centered log-magnitude, scaled to [0, 255]
+    mag = np.log1p(np.abs(shift_spectrum(X)))
+    top = mag.max()
+    return mag * (255.0 / top) if top > 0 else mag
+
+
+def load_gray(dic_param):
+    img = readimage(dic_param['input'])
+    if img.ndim == 3:
+        img = img[:, :, int(dic_param.get('channel', 0))]
+    return img
+
+
+def doFFT(params):
+    dic_param = parse_params(params)
+    method = dic_param.get('method', 'fast')
+    img = load_gray(dic_param)
+
+    t0 = time.perf_counter()
+    X = transform2d(img, method, inverse=False)
+    print(f"FFT ({method}) of {img.shape[1]}x{img.shape[0]}  Time: {time.perf_counter() - t0:.3f}s")
+
+    np.save(dic_param.get('output', 'images_output/spectrum.npy'), X)
+    if 'spectrum' in dic_param:
+        saveimage(spectrum_image(X), dic_param['spectrum'])
+    return X
+
+
+def doIFFT(params):
+    dic_param = parse_params(params)
+    method = dic_param.get('method', 'fast')
+    X = np.load(dic_param['input'])
+
+    t0 = time.perf_counter()
+    x = transform2d(X, method, inverse=True)
+    print(f"IFFT ({method}) of {X.shape[1]}x{X.shape[0]}  Time: {time.perf_counter() - t0:.3f}s"
+          f"   Max |imag|: {np.abs(x.imag).max():.2e}")
+
+    saveimage(np.clip(np.rint(x.real), 0, 255), dic_param.get('output', 'images_output/ifft.bmp'))
+    return x
+
+
+def doSpectrum(params):
+    dic_param = parse_params(params)
+    method = dic_param.get('method', 'fast')
+    img = load_gray(dic_param)
+    X = transform2d(img, method)
+    saveimage(spectrum_image(X), dic_param.get('output', 'images_output/spectrum.png'))
+
+
 
 # ---- Parameters -----
 
