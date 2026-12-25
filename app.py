@@ -1531,6 +1531,10 @@ def doRegionMerging(params):
 # ------ task 4 - T2: FFT with decimation in frequency domain ------
 
 def is_power_of_two(n):
+    # compra en binario el numero con el numero anterior y devuelve 0 solo si n tiene un unico bit a 1
+    # 1 = 0001
+    # 2 = 0010
+    # 4 = 0100 ... 
     return n > 0 and (n & (n - 1)) == 0
 
 
@@ -1616,6 +1620,9 @@ def dft_axis_slow(x, axis, inverse=False):
         w = np.exp(sign * 2j * np.pi * ((n * k) % N) / N)
         if axis == 0:
             out[k, :] = (w[:, None] * x).sum(axis=0)
+            # w[:,None] crea una tabla de una columna
+            # sum(axis=0) suma cada columna
+            # out[k,:] ponemos en la fila k los valores de esa suma
         else:
             out[:, k] = (x * w[None, :]).sum(axis=1)
     return out
@@ -1626,9 +1633,9 @@ def dft2_slow(x, inverse=False):
     x = np.asarray(x, dtype=np.complex128) #convierte la imagen a numeros complejos
     N, M = x.shape
     return dft_axis_slow(dft_axis_slow(x, 0, inverse), 1, inverse) / np.sqrt(N * M)
-    # 1. axis=0: transforma las columnas
-    # 2. axis=1: transforma las filas de ese resultado
-    # 3. divide entre √(N·M)
+    # 1. paso 1= dft_axis_slow(x, 0, inverse) --> axis=0: transforma las columnas
+    # 2. paso 2= dft_axis_slow(paso1, 1, inverse) --> axis=1: transforma las filas de ese resultado
+    # 3. paso 3 = paso2/ √(N·M)
 
 def transform2d(x, method='fast', inverse=False):
     if method == 'slow':
