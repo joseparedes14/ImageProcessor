@@ -1607,10 +1607,12 @@ def dft_axis_slow(x, axis, inverse=False):
     """1D DFT of every column (axis=0) or row (axis=1), straight from the definition:
     X(k) = sum_n x(n) * W^(nk). One full sum per output index, O(N^2) operations."""
     N = x.shape[axis]
-    n = np.arange(N)
-    sign = 1 if inverse else -1
-    out = np.empty_like(x)
-    for k in range(N):
+    # x.shape = (filas, columnas)
+    n = np.arange(N) # el array de posiciones. Si N=4, n=[0,1,2,3]
+    sign = 1 if inverse else -1 
+    #el signo del exponente, -1 en la ida y +1 en la vuelta
+    out = np.empty_like(x) #un hueco vacío del mismo tamaño para guardar X
+    for k in range(N): #para cada frecuencia repetimos la fórmula
         w = np.exp(sign * 2j * np.pi * ((n * k) % N) / N)
         if axis == 0:
             out[k, :] = (w[:, None] * x).sum(axis=0)
@@ -1621,10 +1623,12 @@ def dft_axis_slow(x, axis, inverse=False):
 
 def dft2_slow(x, inverse=False):
     """Direct 2D DFT / IDFT from the definition, scaled by 1/sqrt(N*M)."""
-    x = np.asarray(x, dtype=np.complex128)
+    x = np.asarray(x, dtype=np.complex128) #convierte la imagen a numeros complejos
     N, M = x.shape
     return dft_axis_slow(dft_axis_slow(x, 0, inverse), 1, inverse) / np.sqrt(N * M)
-
+    # 1. axis=0: transforma las columnas
+    # 2. axis=1: transforma las filas de ese resultado
+    # 3. divide entre √(N·M)
 
 def transform2d(x, method='fast', inverse=False):
     if method == 'slow':
