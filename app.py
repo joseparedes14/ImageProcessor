@@ -1540,11 +1540,17 @@ def is_power_of_two(n):
 
 def bit_reverse_indices(n):
     # rev[k] = k with its bits written backwards (needed to reorder the DIF output)
-    bits = n.bit_length() - 1
-    k = np.arange(n)
+    bits = n.bit_length() - 1   #cuantos bits tiene un indice. Es decir, con 4 numeros, son 2 cifras 00, 01,10,11 por ejemplo, y en este caso n=4, bits=2
+    k = np.arange(n)            # [0, 1, .., n-1]
     rev = np.zeros(n, dtype=np.int64)
     for b in range(bits):
-        rev |= ((k >> b) & 1) << (bits - 1 - b)
+        rev |= ((k >> b) & 1) << (bits - 1 - b) #coge el bit b de cada indice, y lo coloca en la posición simetrica. 
+        # Con n=2 hay un solo bit y sale [0,1]
+        # con n=4 sale [0,2,1,3]
+        # rev |= la añade a lo que ya habia en rev. | pone un 1 si alguno de los dos tiene un 1
+        # k >> b: desplaza k hacia la derecha, para dejar la cifra número b al final
+        # & 1:	compara los dos números cifra a cifra, y solo deja un 1 si los dos tienen un 1 en ese sitio
+        # << (bits - 1 - b): la coloca en el lado contrario
     return rev
 
 
@@ -1597,13 +1603,13 @@ def fft_dif_axis(a, axis, inverse=False):
 
 def fft2_dif(x, inverse=False):
     """Fast 2D (N x M) DFT / IDFT, DIF, scaled by 1/sqrt(N*M) in both directions."""
-    a = np.array(x, dtype=np.complex128, order='C')         # the only full-size copy
+    a = np.array(x, dtype=np.complex128, order='C')         # copia compleja
     N, M = a.shape
     if not (is_power_of_two(N) and is_power_of_two(M)):
-        raise ValueError(f"Fast FFT needs power-of-two dimensions, got {N}x{M}.")
-    fft_dif_axis(a, 0, inverse)      # M transforms of N points (columns)
-    fft_dif_axis(a, 1, inverse)      # N transforms of M points (rows)
-    a *= 1.0 / np.sqrt(N * M)
+        raise ValueError(f"Fast FFT needs power-of-two dimensions")
+    fft_dif_axis(a, 0, inverse)      # columnas
+    fft_dif_axis(a, 1, inverse)      # filas
+    a *= 1.0 / np.sqrt(N * M)        # /2
     return a
 
 
@@ -1638,6 +1644,10 @@ def dft2_slow(x, inverse=False):
     # 3. paso 3 = paso2/ √(N·M)
 
 def transform2d(x, method='fast', inverse=False):
+    # Es el selector: 
+    # - 'fast' llama a fft2_dif 
+    # - 'slow' a dft2_slow
+    # - cualquier otro valor da error.
     if method == 'slow':
         return dft2_slow(x, inverse)
     if method == 'fast':
@@ -1647,17 +1657,19 @@ def transform2d(x, method='fast', inverse=False):
 
 def shift_spectrum(X):
     # Moves the zero frequency (0,0) to the centre of the image
+    # La DFT deja la frecuencia cero en la esquina, y queremos verla en el centro.
     return np.roll(X, (X.shape[0] // 2, X.shape[1] // 2), axis=(0, 1))
 
 
 def spectrum_image(X):
-    # Centered log-magnitude, scaled to [0, 255]
-    mag = np.log1p(np.abs(shift_spectrum(X)))
+    # Centered log-magnitude, scaled to [0, 255]. Lo convierte a grises
+    mag = np.log1p(np.abs(shift_spectrum(X))) #quitamos con np.abs los signos, y luego aplicamos el np.log1p (ln(1+valor)) 
     top = mag.max()
-    return mag * (255.0 / top) if top > 0 else mag
+    return mag * (255.0 / top) if top > 0 else mag # escalamos, el mayor pasa a ser el blanco
 
 
 def load_gray(dic_param):
+    # Si es en color, se queda con un canal (el 0 por defecto)
     img = readimage(dic_param['input'])
     if img.ndim == 3:
         img = img[:, :, int(dic_param.get('channel', 0))]
@@ -1694,6 +1706,9 @@ def doIFFT(params):
 
 
 def doSpectrum(params):
+    # Solo calcula la transformada y guarda la imagen del espectro.
+    # El espectro es la imagen vista por sus frecuencias: dice cuánto hay de cada onda en la imagen. Es el resultado X de la DFT
+    # Magnitud |X|: cuánta cantidad hay de esa onda
     dic_param = parse_params(params)
     method = dic_param.get('method', 'fast')
     img = load_gray(dic_param)
